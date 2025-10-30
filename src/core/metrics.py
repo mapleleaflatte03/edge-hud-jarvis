@@ -85,6 +85,18 @@ class MetricsCollector:
             "current": float(gpu_array[-1]) if len(gpu_array) > 0 else 0.0,
         }
     
+    def get_avg_latency(self) -> float:
+        """Get average latency."""
+        if len(self.latencies) == 0:
+            return 0.0
+        return float(np.mean(self.latencies))
+    
+    def get_percentile_latency(self, percentile: int) -> float:
+        """Get percentile latency."""
+        if len(self.latencies) == 0:
+            return 0.0
+        return float(np.percentile(self.latencies, percentile))
+    
     def get_summary(self) -> Dict[str, Any]:
         """Get all metrics summary."""
         return {
