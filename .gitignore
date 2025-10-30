@@ -62,3 +62,27 @@ data/*.gif
 # Temp
 *.tmp
 temp/
+
+# Test/Debug scripts (local only)
+test_voice.py
+check_audio.py
+demo_toggle.py
+verify_system.py
+test_inference.py
+test_webcam.py
+benchmark_multi.py
+benchmark_results.txt
+
+# YOLO weights (use ONNX instead)
+*.pt
+*.weights
+
+# Duplicate reports (keep only main docs)
+COMPLETION_REPORT.md
+FINAL_OPTIMIZATION_REPORT.md
+FINAL_TESTING_REPORT.md
+GITHUB_PUSH_GUIDE.md
+PROJECT_STATUS.md
+README_FINAL.md
+TEST_REPORT.md
+VOICE_FIX_SUMMARY.md
