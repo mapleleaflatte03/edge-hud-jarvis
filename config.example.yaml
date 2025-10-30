@@ -1,0 +1,90 @@
+# Camera settings
+camera:
+  index: 0
+  width: 1280
+  height: 720
+  fps: 30
+  backend: "DSHOW"  # DirectShow for Windows
+
+# YOLO11 Detection
+yolo:
+  model_path: "models/yolo11n_fp16.onnx"
+  conf_threshold: 0.25
+  iou_threshold: 0.5
+  classes_keep:
+    - person
+    - car
+    - bicycle
+    - motorcycle
+  
+# ByteTrack parameters
+tracker:
+  track_thresh: 0.5
+  match_thresh: 0.8
+  track_buffer: 30
+  frame_rate: 30
+
+# Depth-Anything v2
+depth:
+  model_path: "models/depth_anything_v2_small.onnx"
+  enabled: true
+  colormap: "inferno"
+  blend_alpha: 0.4
+
+# ROI (Region of Interest)
+roi:
+  enabled: true
+  regions:
+    - name: "door"
+      polygon:
+        - [100, 100]
+        - [500, 100]
+        - [500, 400]
+        - [100, 400]
+    - name: "window"
+      polygon:
+        - [600, 200]
+        - [900, 200]
+        - [900, 500]
+        - [600, 500]
+
+# HUD Display
+hud:
+  enabled: true
+  transparent: true
+  click_through: true
+  opacity: 0.7
+  fps_display: true
+  metrics_display: true
+  toggle_key: "F8"
+  
+# Logging
+logging:
+  level: "INFO"
+  format: "json"
+  max_size_mb: 10
+  log_dir: "logs"
+
+# Benchmark
+benchmark:
+  warmup_frames: 50
+  test_frames: 200
+  output_path: "evidence/bench.json"
+
+# Evidence Pack
+evidence:
+  output_dir: "evidence"
+  num_sample_images: 5
+  
+# Voice Control (experimental)
+voice:
+  enabled: false
+  model: "small-int8"
+  language: "vi"
+  commands:
+    - trigger: "bật phát hiện"
+      action: "enable_detection"
+    - trigger: "tắt phát hiện"
+      action: "disable_detection"
+    - trigger: "lưu clip mười giây"
+      action: "save_clip_10s"

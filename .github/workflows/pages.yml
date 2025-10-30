@@ -1,0 +1,65 @@
+name: Deploy Docs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        
+    - name: Install MkDocs
+      run: |
+        pip install mkdocs-material mkdocs-mermaid2-plugin
+        
+    - name: Check if mkdocs.yml exists
+      id: check_mkdocs
+      run: |
+        if [ -f "mkdocs.yml" ]; then
+          echo "exists=true" >> $GITHUB_OUTPUT
+        else
+          echo "exists=false" >> $GITHUB_OUTPUT
+        fi
+        
+    - name: Create minimal mkdocs.yml
+      if: steps.check_mkdocs.outputs.exists == 'false'
+      run: |
+        cat > mkdocs.yml << 'EOF'
+        site_name: Edge HUD Jarvis
+        site_description: Real-time computer vision HUD with DirectML
+        theme:
+          name: material
+          palette:
+            primary: indigo
+        nav:
+          - Home: index.md
+          - Architecture: architecture.md
+          - Benchmarks: benchmarks.md
+        EOF
+        
+    - name: Build docs
+      run: mkdocs build
+      
+    - name: Upload artifact
+      uses: actions/upload-pages-artifact@v2
+      with:
+        path: ./site
+        
+    - name: Deploy to GitHub Pages
+      uses: actions/deploy-pages@v3

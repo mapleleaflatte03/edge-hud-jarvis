@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pyinstaller
+        
+    - name: Build executable (if main.py exists)
+      continue-on-error: true
+      run: |
+        if (Test-Path "src/app/main.py") {
+          pyinstaller --onefile --name edge-hud-jarvis src/app/main.py
+        } else {
+          Write-Host "main.py not found, creating placeholder"
+          New-Item -ItemType Directory -Force -Path dist
+          "Placeholder for future HUD app" | Out-File -FilePath dist/README.txt
+        }
+      shell: pwsh
+        
+    - name: Create Release
+      id: create_release
+      uses: softprops/action-gh-release@v1
+      with:
+        files: |
+          dist/*
+          evidence/bench.json
+        draft: false
+        prerelease: false
+        generate_release_notes: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        
+    - name: Verify DirectML availability
+      run: |
+        python -c "import onnxruntime as ort; print('Available providers:', ort.get_available_providers()); assert 'DmlExecutionProvider' in ort.get_available_providers(), 'DirectML not available'"
+        
+    - name: Run smoke test (if model exists)
+      continue-on-error: true
+      run: |
+        if (Test-Path "models/yolo11n_fp16.onnx") {
+          python -c "from src.cv.yolo11 import YOLO11Detector; import numpy as np; d = YOLO11Detector('models/yolo11n_fp16.onnx'); img = np.random.randint(0, 255, (640, 640, 3), dtype='uint8'); boxes, scores, ids = d.detect(img); print(f'Smoke test passed: {len(boxes)} detections')"
+        } else {
+          Write-Host "Model not found, skipping smoke test"
+        }
+      shell: pwsh
+        
+    - name: Run pytest
+      run: |
+        pytest -v -q tests/
+        
+    - name: Upload evidence artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-pack
+        path: evidence/
+        if-no-files-found: ignore
+        retention-days: 30
