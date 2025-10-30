@@ -77,8 +77,9 @@ class VoiceController:
         # Audio settings
         self.sample_rate = 16000
         self.channels = 1
-        self.chunk_duration = 3  # seconds
+        self.chunk_duration = 2  # Shorter: 2 seconds (was 3)
         self.chunk_size = int(self.sample_rate * self.chunk_duration)
+        self.silence_threshold = 0.01  # Energy threshold for silence detection
         
     def register_command(self, command_id, callback):
         """Register callback for command.

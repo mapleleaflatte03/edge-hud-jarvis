@@ -56,12 +56,20 @@ class InferenceThread(QThread):
                 self.status_message.emit("ERROR: Failed to open camera")
                 return
             
-            # Find model
+            # Find model (prefer FP16 true) with absolute paths
+            script_dir = Path(__file__).parent
             model_path = Path(self.config.yolo.model_path)
+            
+            if not model_path.is_absolute():
+                model_path = script_dir / model_path
+            
             if not model_path.exists():
-                for alt in ["models/yolo11n_fp16_true.onnx", "models/yolo11n_fp16.onnx"]:
-                    if Path(alt).exists():
-                        model_path = Path(alt)
+                # Try alternatives
+                for alt in ["models/yolo11n_fp16_true.onnx", "models/yolo11n_fp16.onnx", "models/yolo11n.onnx"]:
+                    alt_path = script_dir / alt
+                    if alt_path.exists():
+                        model_path = alt_path
+                        self.logger.info(f"Using alternative model: {alt}")
                         break
             
             if not model_path.exists():
@@ -184,11 +192,16 @@ class InferenceThread(QThread):
         Path("data").mkdir(exist_ok=True)
         
         try:
-            h, w = self.record_buffer[0].shape[:2]
+            # Copy buffer to avoid mutation during iteration
+            frames = list(self.record_buffer)
+            if len(frames) == 0:
+                return None
+            
+            h, w = frames[0].shape[:2]
             fourcc = cv2.VideoWriter_fourcc(*'mp4v')
             out = cv2.VideoWriter(filename, fourcc, 30.0, (w, h))
             
-            for frame in self.record_buffer:
+            for frame in frames:
                 out.write(frame)
             
             out.release()
@@ -211,6 +224,8 @@ class HUDOverlay(QWidget):
         self.detection_enabled = True
         self.show_help = False
         self.voice_enabled = False
+        self.voice_feedback = None  # Voice command feedback message
+        self.voice_feedback_time = 0
         
         self.init_ui()
         
@@ -249,6 +264,34 @@ class HUDOverlay(QWidget):
         
         # HUD panel
         self.draw_hud(painter)
+        
+        # Voice feedback (if recent)
+        if self.voice_feedback:
+            import time
+            elapsed = time.time() - self.voice_feedback_time
+            if elapsed < 3.0:  # Show for 3 seconds
+                # Fade out effect
+                alpha = int(255 * (1 - elapsed / 3.0))
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QBrush(QColor(0, 0, 0, min(200, alpha))))
+                
+                # Message box at top center
+                msg_width = 400
+                msg_height = 60
+                msg_x = (self.width() - msg_width) // 2
+                msg_y = 50
+                
+                painter.drawRoundedRect(msg_x, msg_y, msg_width, msg_height, 10, 10)
+                
+                # Message text
+                font = QFont("Consolas", 14, QFont.Bold)
+                painter.setFont(font)
+                painter.setPen(QColor(0, 255, 100, alpha))
+                
+                painter.drawText(msg_x, msg_y, msg_width, msg_height, 
+                               Qt.AlignCenter, self.voice_feedback)
+            else:
+                self.voice_feedback = None
         
         if self.show_help:
             self.draw_help(painter)
@@ -343,6 +386,8 @@ class HUDOverlay(QWidget):
         
         painter.setPen(QColor(200, 200, 200))
         model_name = Path(self.config.yolo.model_path).name
+        if len(model_name) > 20:
+            model_name = model_name[:17] + "..."
         painter.drawText(x3, y, f"Model: {model_name}")
         
         y += 20
@@ -354,12 +399,19 @@ class HUDOverlay(QWidget):
         y += 20
         painter.drawText(x3, y, f"Time: {datetime.now().strftime('%H:%M:%S')}")
         
-        # Voice status
+        # Voice status with blink effect if active
         y += 20
-        voice_color = QColor(0, 255, 0) if self.voice_enabled else QColor(100, 100, 100)
-        painter.setPen(voice_color)
-        voice_status = "ON" if self.voice_enabled else "OFF"
-        painter.drawText(x3, y, f"Voice: {voice_status}")
+        if self.voice_enabled:
+            # Blink green when voice active
+            import time
+            blink = int(time.time() * 2) % 2 == 0
+            voice_color = QColor(0, 255, 0) if blink else QColor(0, 200, 0)
+            painter.setPen(voice_color)
+            voice_status = "🎤 ON"
+        else:
+            painter.setPen(QColor(100, 100, 100))
+            voice_status = "Voice: OFF"
+        painter.drawText(x3, y, voice_status)
     
     def draw_help(self, painter):
         painter.setPen(Qt.NoPen)
@@ -408,6 +460,13 @@ class HUDOverlay(QWidget):
     def set_voice_status(self, enabled):
         self.voice_enabled = enabled
         self.update()
+    
+    def show_voice_feedback(self, message):
+        """Show voice command feedback on screen."""
+        import time
+        self.voice_feedback = message
+        self.voice_feedback_time = time.time()
+        self.update()
 
 
 class FinalHUDApplication(QMainWindow):
@@ -416,7 +475,15 @@ class FinalHUDApplication(QMainWindow):
     def __init__(self):
         super().__init__()
         
-        self.config = load_config("config.example.yaml")
+        # Load config with fallback
+        script_dir = Path(__file__).parent
+        config_path = script_dir / "config.example.yaml"
+        
+        if config_path.exists():
+            self.config = load_config(str(config_path))
+        else:
+            self.config = load_config("config.example.yaml")
+        
         self.logger = setup_logger(
             log_dir=self.config.logging.log_dir,
             level=self.config.logging.level
@@ -460,39 +527,49 @@ class FinalHUDApplication(QMainWindow):
                     compute_type="int8"
                 )
                 
-                # Register callbacks
-                self.voice_controller.register_command(
-                    "enable_detection",
-                    lambda: self.inference_thread.toggle_detection()
-                )
-                self.voice_controller.register_command(
-                    "disable_detection",
-                    lambda: self.inference_thread.toggle_detection()
-                )
-                self.voice_controller.register_command(
-                    "take_screenshot",
-                    self.take_screenshot
-                )
-                self.voice_controller.register_command(
-                    "save_clip",
-                    self.save_clip
-                )
-                self.voice_controller.register_command(
-                    "save_clip_10s",
-                    self.save_clip
-                )
-                self.voice_controller.register_command(
-                    "pause",
-                    lambda: self.inference_thread.toggle_pause()
-                )
-                self.voice_controller.register_command(
-                    "resume",
-                    lambda: self.inference_thread.toggle_pause()
-                )
-                self.voice_controller.register_command(
-                    "quit",
-                    self.close
-                )
+                # Register callbacks with UI sync
+                def enable_detection():
+                    self.inference_thread.detection_enabled = True
+                    self.hud.detection_enabled = True
+                    self.hud.show_voice_feedback("🟢 DETECTION ENABLED")
+                    self.logger.info("🟢 Detection ENABLED (voice)")
+                
+                def disable_detection():
+                    self.inference_thread.detection_enabled = False
+                    self.hud.detection_enabled = False
+                    self.hud.show_voice_feedback("🔴 DETECTION DISABLED")
+                    self.logger.info("🔴 Detection DISABLED (voice)")
+                
+                def pause_detection():
+                    self.inference_thread.paused = True
+                    self.inference_thread.detection_enabled = False
+                    self.hud.detection_enabled = False
+                    self.hud.show_voice_feedback("⏸️ PAUSED")
+                    self.logger.info("⏸️ PAUSED (voice)")
+                
+                def resume_detection():
+                    self.inference_thread.paused = False
+                    self.inference_thread.detection_enabled = True
+                    self.hud.detection_enabled = True
+                    self.hud.show_voice_feedback("▶️ RESUMED")
+                    self.logger.info("▶️ RESUMED (voice)")
+                
+                def voice_screenshot():
+                    self.hud.show_voice_feedback("📸 SCREENSHOT")
+                    self.take_screenshot()
+                
+                def voice_clip():
+                    self.hud.show_voice_feedback("🎥 RECORDING 10s")
+                    self.save_clip()
+                
+                self.voice_controller.register_command("enable_detection", enable_detection)
+                self.voice_controller.register_command("disable_detection", disable_detection)
+                self.voice_controller.register_command("take_screenshot", voice_screenshot)
+                self.voice_controller.register_command("save_clip", voice_clip)
+                self.voice_controller.register_command("save_clip_10s", voice_clip)
+                self.voice_controller.register_command("pause", pause_detection)
+                self.voice_controller.register_command("resume", resume_detection)
+                self.voice_controller.register_command("quit", self.close)
                 
                 self.voice_controller.start()
                 self.hud.set_voice_status(True)
